@@ -1,0 +1,31 @@
+name: dairytrack
+description: Offline-first dairy farm management for Android.
+publish_to: "none"
+version: 1.0.0+1
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  intl: ^0.20.2
+  sqflite: ^2.4.1
+  path: ^1.9.0
+  path_provider: ^2.1.5
+  uuid: ^4.5.1
+  crypto: ^3.0.6
+  local_auth: ^2.3.0
+  flutter_secure_storage: ^9.2.4
+  fl_chart: ^0.70.2
+  image_picker: ^1.1.2
+  pdf: ^3.11.1
+  printing: ^5.13.4
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  sqflite_common_ffi: ^2.3.4
+  flutter_lints: ^5.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/

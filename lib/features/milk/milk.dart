@@ -18,14 +18,20 @@ class _MilkPageState extends State<MilkPage> {
   Widget build(BuildContext context) => Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Milk production', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: C.ink)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Milk production',
+                style: TextStyle(
+                    fontSize: 24, fontWeight: FontWeight.w800, color: C.ink)),
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
               child: SegmentedButton<int>(
                 showSelectedIcon: false,
-                segments: const [ButtonSegment(value: 0, label: Text('Record')), ButtonSegment(value: 1, label: Text('History'))],
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('Record')),
+                  ButtonSegment(value: 1, label: Text('History'))
+                ],
                 selected: {_tab},
                 onSelectionChanged: (s) => setState(() => _tab = s.first),
               ),
@@ -53,11 +59,17 @@ class _RecordTabState extends State<_RecordTab> {
   @override
   void initState() {
     super.initState();
+    Repo.i.cowRevision.addListener(_load);
+    Repo.i.milkRevision.addListener(_load);
+    Repo.i.animalRevision.addListener(_load);
     _load();
   }
 
   @override
   void dispose() {
+    Repo.i.cowRevision.removeListener(_load);
+    Repo.i.milkRevision.removeListener(_load);
+    Repo.i.animalRevision.removeListener(_load);
     for (final c in _c.values) {
       c.dispose();
     }
@@ -69,37 +81,60 @@ class _RecordTabState extends State<_RecordTab> {
     final d = isoDate(_date);
     final all = await Repo.i.cows();
     final existing = await Repo.i.milkFor(d, _session);
-    final withheld = {for (final a in await Repo.i.withdrawalAlerts(d)) str(a['cow_id'])};
+    final withheld = {
+      for (final a in await Repo.i.withdrawalAlerts(d)) str(a['cow_id'])
+    };
     for (final c in _c.values) {
       c.dispose();
     }
     _c.clear();
     // Keep a cow visible if it already has a record, even if it is now dry/inactive.
-    _cows = all.where((c) => _showAll || str(c['status']) != 'inactive' && (str(c['status']) != 'dry' || existing.containsKey(c['id']))).toList();
+    _cows = all
+        .where((c) =>
+            _showAll ||
+            str(c['status']) != 'inactive' &&
+                (str(c['status']) != 'dry' || existing.containsKey(c['id'])))
+        .toList();
     for (final c in _cows) {
       final v = existing[str(c['id'])];
-      _c[str(c['id'])] = TextEditingController(text: v == null ? '' : _fmt(v))..addListener(() => setState(() {}));
+      _c[str(c['id'])] = TextEditingController(text: v == null ? '' : _fmt(v))
+        ..addListener(() => setState(() {}));
     }
     if (!mounted) return;
-    setState(() { _withheld = withheld; _loading = false; });
+    setState(() {
+      _withheld = withheld;
+      _loading = false;
+    });
   }
 
-  String _fmt(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+  String _fmt(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
 
-  double get _total => _c.values.fold(0.0, (a, c) => a + (parseNum(c.text) ?? 0));
+  double get _total =>
+      _c.values.fold(0.0, (a, c) => a + (parseNum(c.text) ?? 0));
   int get _entered => _c.values.where((c) => parseNum(c.text) != null).length;
 
   Future<void> _save() async {
     final entries = <String, double?>{};
     for (final e in _c.entries) {
       final t = e.value.text.trim();
-      if (t.isEmpty) { entries[e.key] = null; continue; }
+      if (t.isEmpty) {
+        entries[e.key] = null;
+        continue;
+      }
       final v = parseNum(t);
-      if (v == null || v < 0) { toast(context, 'Check the amount entered for one of the cows', error: true); return; }
+      if (v == null || v < 0) {
+        toast(context, 'Check the amount entered for one of the cows',
+            error: true);
+        return;
+      }
       entries[e.key] = v;
     }
     final big = entries.values.any((v) => v != null && v > 40);
-    if (big && !await confirmDialog(context, 'Large amount', 'One cow has more than 40 L in a single session. Is that correct?', ok: 'Yes, save')) return;
+    if (big &&
+        !await confirmDialog(context, 'Large amount',
+            'One cow has more than 40 L in a single session. Is that correct?',
+            ok: 'Yes, save')) return;
     setState(() => _saving = true);
     await Repo.i.saveMilk(isoDate(_date), _session, entries);
     if (!mounted) return;
@@ -112,7 +147,12 @@ class _RecordTabState extends State<_RecordTab> {
   Widget build(BuildContext context) => Column(children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: DateBar(date: _date, onChanged: (d) { _date = d; _load(); }),
+          child: DateBar(
+              date: _date,
+              onChanged: (d) {
+                _date = d;
+                _load();
+              }),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
@@ -120,9 +160,15 @@ class _RecordTabState extends State<_RecordTab> {
             width: double.infinity,
             child: SegmentedButton<String>(
               showSelectedIcon: false,
-              segments: [for (final s in sessions) ButtonSegment(value: s, label: Text(cap(s)))],
+              segments: [
+                for (final s in sessions)
+                  ButtonSegment(value: s, label: Text(cap(s)))
+              ],
               selected: {_session},
-              onSelectionChanged: (s) { _session = s.first; _load(); },
+              onSelectionChanged: (s) {
+                _session = s.first;
+                _load();
+              },
             ),
           ),
         ),
@@ -130,20 +176,38 @@ class _RecordTabState extends State<_RecordTab> {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(gradient: C.heroGradient, borderRadius: BorderRadius.circular(16)),
+            decoration: BoxDecoration(
+                gradient: C.heroGradient,
+                borderRadius: BorderRadius.circular(16)),
             child: Row(children: [
-              Expanded(child: Text('${cap(_session)} total', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700))),
-              Text(litres(_total), style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800)),
+              Expanded(
+                  child: Text('${cap(_session)} total',
+                      style: const TextStyle(
+                          color: Colors.white70, fontWeight: FontWeight.w700))),
+              Text(litres(_total),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800)),
               const SizedBox(width: 10),
-              Text('$_entered/${_cows.length} cows', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              Text('$_entered/${_cows.length} cows',
+                  style: const TextStyle(color: Colors.white70, fontSize: 11)),
             ]),
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 2, 12, 0),
           child: Row(children: [
-            const Expanded(child: Text('Leave blank if not milked. Enter 0 for a real zero.', style: subStyle)),
-            Switch(value: _showAll, onChanged: (v) { _showAll = v; _load(); }),
+            const Expanded(
+                child: Text(
+                    'Leave blank if not milked. Enter 0 for a real zero.',
+                    style: subStyle)),
+            Switch(
+                value: _showAll,
+                onChanged: (v) {
+                  _showAll = v;
+                  _load();
+                }),
             const Text('All', style: subStyle),
           ]),
         ),
@@ -151,7 +215,11 @@ class _RecordTabState extends State<_RecordTab> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _cows.isEmpty
-                  ? const EmptyState(icon: Icons.pets_rounded, title: 'No cows to milk', message: 'Add cows in the Cows tab, then record their milk here.')
+                  ? const EmptyState(
+                      icon: Icons.pets_rounded,
+                      title: 'No cows to milk',
+                      message:
+                          'Add cows in the Cows tab, then record their milk here.')
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
                       itemCount: _cows.length,
@@ -166,22 +234,37 @@ class _RecordTabState extends State<_RecordTab> {
                             cowAvatar(cow, size: 40),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text(str(cow['name']), style: const TextStyle(fontWeight: FontWeight.w800, color: C.ink)),
-                                Row(children: [
-                                  Text(str(cow['code']), style: subStyle),
-                                  if (w) const Padding(padding: EdgeInsets.only(left: 6), child: Pill('Withheld', color: C.red)),
-                                ]),
-                              ]),
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(str(cow['name']),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            color: C.ink)),
+                                    Row(children: [
+                                      Text(str(cow['code']), style: subStyle),
+                                      if (w)
+                                        const Padding(
+                                            padding: EdgeInsets.only(left: 6),
+                                            child:
+                                                Pill('Withheld', color: C.red)),
+                                    ]),
+                                  ]),
                             ),
                             SizedBox(
                               width: 104,
                               child: TextField(
                                 controller: _c[id],
                                 textAlign: TextAlign.right,
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                                decoration: const InputDecoration(suffixText: 'L', isDense: true),
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                        decimal: true),
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(
+                                      RegExp(r'[0-9.]'))
+                                ],
+                                decoration: const InputDecoration(
+                                    suffixText: 'L', isDense: true),
                               ),
                             ),
                           ]),
@@ -199,38 +282,82 @@ class _RecordTabState extends State<_RecordTab> {
       ]);
 }
 
-class _HistoryTab extends StatelessWidget {
+class _HistoryTab extends StatefulWidget {
   const _HistoryTab();
   @override
+  State<_HistoryTab> createState() => _HistoryTabState();
+}
+
+class _HistoryTabState extends State<_HistoryTab> {
+  late Future<List<Rec>> _f = Repo.i.farmHistory();
+
+  @override
+  void initState() {
+    super.initState();
+    Repo.i.milkRevision.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    Repo.i.milkRevision.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() => setState(() => _f = Repo.i.farmHistory());
+
+  @override
   Widget build(BuildContext context) => FutureBuilder<List<Rec>>(
-        future: Repo.i.farmHistory(),
+        future: _f,
         builder: (context, snap) {
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          if (!snap.hasData)
+            return const Center(child: CircularProgressIndicator());
           final rows = snap.data!;
-          if (rows.isEmpty) return const EmptyState(icon: Icons.water_drop_outlined, title: 'No milk recorded', message: 'Daily totals will appear here once you start recording.');
-          final series = rows.reversed.take(14).map((r) => <String, Object?>{'date': r['d'], 'litres': r['total']}).toList();
-          return ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 24), children: [
-            const Heading('Recent days'),
-            Panel(child: ProductionBars(series: series)),
-            const Heading('Daily totals'),
-            for (final r in rows)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Panel(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  child: Column(children: [
-                    Row(children: [
-                      Expanded(child: Text(prettyDate(str(r['d'])), style: const TextStyle(fontWeight: FontWeight.w800, color: C.ink))),
-                      Text(litres(dbl(r['total'])), style: const TextStyle(fontWeight: FontWeight.w800, color: C.green)),
-                    ]),
-                    const SizedBox(height: 4),
-                    Row(children: [
-                      for (final s in sessions) Expanded(child: Text('${cap(s)} ${r[s] == null ? '–' : dbl(r[s]).toStringAsFixed(1)}', style: subStyle)),
-                    ]),
-                  ]),
-                ),
-              ),
-          ]);
+          if (rows.isEmpty)
+            return const EmptyState(
+                icon: Icons.water_drop_outlined,
+                title: 'No milk recorded',
+                message:
+                    'Daily totals will appear here once you start recording.');
+          final series = rows.reversed
+              .take(14)
+              .map((r) =>
+                  <String, Object?>{'date': r['d'], 'litres': r['total']})
+              .toList();
+          return ListView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              children: [
+                const Heading('Recent days'),
+                Panel(child: ProductionBars(series: series)),
+                const Heading('Daily totals'),
+                for (final r in rows)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Panel(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 11),
+                      child: Column(children: [
+                        Row(children: [
+                          Expanded(
+                              child: Text(prettyDate(str(r['d'])),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: C.ink))),
+                          Text(litres(dbl(r['total'])),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, color: C.green)),
+                        ]),
+                        const SizedBox(height: 4),
+                        Row(children: [
+                          for (final s in sessions)
+                            Expanded(
+                                child: Text(
+                                    '${cap(s)} ${r[s] == null ? '–' : dbl(r[s]).toStringAsFixed(1)}',
+                                    style: subStyle)),
+                        ]),
+                      ]),
+                    ),
+                  ),
+              ]);
         },
       );
 }

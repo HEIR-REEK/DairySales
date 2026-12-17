@@ -7,12 +7,15 @@ import '../../core/repository.dart';
 import '../../core/security_service.dart';
 import '../../core/widgets.dart';
 
-/// Six-digit PIN pad used for creating and unlocking, like a banking app.
+/// Four-digit PIN pad with a one-time migration for existing six-digit PINs.
 class PinScreen extends StatefulWidget {
   const PinScreen.unlock({super.key, required this.onDone, this.farmName = ''})
-      : create = false, title = 'Welcome back';
-  const PinScreen.create({super.key, required this.onDone, this.title = 'Create your PIN'})
-      : create = true, farmName = '';
+      : create = false,
+        title = 'Welcome back';
+  const PinScreen.create(
+      {super.key, required this.onDone, this.title = 'Create your PIN'})
+      : create = true,
+        farmName = '';
   final bool create;
   final String title, farmName;
   final VoidCallback onDone;
@@ -25,21 +28,34 @@ class _PinScreenState extends State<PinScreen> {
   String _pin = '';
   String? _first;
   String _msg = '';
-  bool _bad = false, _bioReady = false, _busy = false;
+  bool _bad = false, _bioReady = false, _busy = false, _creating = false;
+  int _entryLength = SecurityService.legacyPinLength;
   int _lock = 0;
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    if (!widget.create) _initBio();
+    _creating = widget.create;
+    if (widget.create) {
+      _entryLength = SecurityService.pinLength;
+    } else {
+      _initUnlock();
+    }
   }
 
-  Future<void> _initBio() async {
-    final ok = await _sec.biometricsEnabled && await _sec.bio.canUseBiometrics;
+  Future<void> _initUnlock() async {
+    final length = await _sec.savedPinLength;
+    final bioEnabled = await _sec.biometricsEnabled;
+    final canUseBio = length == SecurityService.pinLength &&
+        bioEnabled &&
+        await _sec.bio.canUseBiometrics;
     if (!mounted) return;
-    setState(() => _bioReady = ok);
-    if (ok) {
+    setState(() {
+      _entryLength = length;
+      _bioReady = canUseBio;
+    });
+    if (canUseBio) {
       await Future<void>.delayed(const Duration(milliseconds: 350));
       _bio();
     }
@@ -65,7 +81,10 @@ class _PinScreenState extends State<PinScreen> {
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (_lock <= 1) {
         t.cancel();
-        setState(() { _lock = 0; _msg = ''; });
+        setState(() {
+          _lock = 0;
+          _msg = '';
+        });
       } else {
         setState(() => _lock--);
       }
@@ -73,18 +92,25 @@ class _PinScreenState extends State<PinScreen> {
   }
 
   Future<void> _key(String d) async {
-    if (_lock > 0 || _busy || _pin.length >= SecurityService.pinLength) return;
+    if (_lock > 0 || _busy || _pin.length >= _entryLength) return;
     HapticFeedback.selectionClick();
-    setState(() { _pin += d; _bad = false; _msg = ''; });
-    if (_pin.length == SecurityService.pinLength) await _submit();
+    setState(() {
+      _pin += d;
+      _bad = false;
+      _msg = '';
+    });
+    if (_pin.length == _entryLength) await _submit();
   }
 
   Future<void> _submit() async {
     _busy = true;
     final pin = _pin;
-    if (widget.create) {
+    if (_creating) {
       if (_first == null) {
-        setState(() { _first = pin; _pin = ''; });
+        setState(() {
+          _first = pin;
+          _pin = '';
+        });
       } else if (_first == pin) {
         await _sec.setPin(pin);
         _busy = false;
@@ -92,12 +118,29 @@ class _PinScreenState extends State<PinScreen> {
         return;
       } else {
         HapticFeedback.heavyImpact();
-        setState(() { _first = null; _pin = ''; _bad = true; _msg = "PINs didn't match. Start again."; });
+        setState(() {
+          _first = null;
+          _pin = '';
+          _bad = true;
+          _msg = "PINs didn't match. Start again.";
+        });
       }
     } else {
       final r = await _sec.verify(pin);
       if (!mounted) return;
       if (r.ok) {
+        if (_entryLength > SecurityService.pinLength) {
+          setState(() {
+            _creating = true;
+            _entryLength = SecurityService.pinLength;
+            _first = null;
+            _pin = '';
+            _bad = false;
+            _msg = 'Set a new 4-digit PIN to finish updating';
+          });
+          _busy = false;
+          return;
+        }
         _busy = false;
         widget.onDone();
         return;
@@ -106,7 +149,9 @@ class _PinScreenState extends State<PinScreen> {
       setState(() {
         _pin = '';
         _bad = true;
-        _msg = r.lockSeconds > 0 ? 'Too many attempts' : 'Wrong PIN · ${r.attemptsLeft} attempts left';
+        _msg = r.lockSeconds > 0
+            ? 'Too many attempts'
+            : 'Wrong PIN · ${r.attemptsLeft} attempts left';
       });
       if (r.lockSeconds > 0) _startLock(r.lockSeconds);
     }
@@ -115,9 +160,15 @@ class _PinScreenState extends State<PinScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final sub = widget.create
-        ? (_first == null ? 'Choose a ${SecurityService.pinLength}-digit PIN' : 'Confirm your PIN')
-        : (widget.farmName.isEmpty ? 'Enter your PIN to continue' : widget.farmName);
+    final screenTitle =
+        _creating && !widget.create ? 'Set a new PIN' : widget.title;
+    final sub = _creating
+        ? (_first == null
+            ? 'Choose a ${SecurityService.pinLength}-digit PIN'
+            : 'Confirm your PIN')
+        : (widget.farmName.isEmpty
+            ? 'Enter your $_entryLength-digit PIN to continue'
+            : widget.farmName);
     return Scaffold(
       backgroundColor: C.deep,
       body: Column(children: [
@@ -128,37 +179,62 @@ class _PinScreenState extends State<PinScreen> {
             decoration: const BoxDecoration(gradient: C.heroGradient),
             child: SafeArea(
               bottom: false,
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Container(
-                  width: 62, height: 62,
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: .16), borderRadius: BorderRadius.circular(20)),
-                  child: const Icon(Icons.agriculture_rounded, color: Colors.white, size: 34),
-                ),
-                const SizedBox(height: 16),
-                Text(widget.title, style: const TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 4),
-                Text(sub, style: const TextStyle(color: Colors.white70, fontSize: 13)),
-                const SizedBox(height: 24),
-                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  for (var k = 0; k < SecurityService.pinLength; k++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
-                      margin: const EdgeInsets.symmetric(horizontal: 7),
-                      width: 14, height: 14,
+              child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 62,
+                      height: 62,
+                      padding: const EdgeInsets.all(5),
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: k < _pin.length ? (_bad ? const Color(0xFFFFB4A8) : Colors.white) : Colors.transparent,
-                        border: Border.all(color: _bad ? const Color(0xFFFFB4A8) : Colors.white70, width: 1.6),
-                      ),
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20)),
+                      child: Image.asset('assets/images/dairy_mark.png',
+                          fit: BoxFit.contain),
                     ),
-                ]),
-                const SizedBox(height: 14),
-                SizedBox(
-                  height: 20,
-                  child: Text(_lock > 0 ? 'Try again in ${_lock}s' : _msg,
-                      style: const TextStyle(color: Color(0xFFFFD2CB), fontSize: 12, fontWeight: FontWeight.w700)),
-                ),
-              ]),
+                    const SizedBox(height: 16),
+                    Text(screenTitle,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 23,
+                            fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 4),
+                    Text(sub,
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 13)),
+                    const SizedBox(height: 24),
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      for (var k = 0; k < _entryLength; k++)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 140),
+                          margin: const EdgeInsets.symmetric(horizontal: 7),
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: k < _pin.length
+                                ? (_bad
+                                    ? const Color(0xFFFFB4A8)
+                                    : Colors.white)
+                                : Colors.transparent,
+                            border: Border.all(
+                                color: _bad
+                                    ? const Color(0xFFFFB4A8)
+                                    : Colors.white70,
+                                width: 1.6),
+                          ),
+                        ),
+                    ]),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      height: 20,
+                      child: Text(_lock > 0 ? 'Try again in ${_lock}s' : _msg,
+                          style: const TextStyle(
+                              color: Color(0xFFFFD2CB),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                  ]),
             ),
           ),
         ),
@@ -168,21 +244,39 @@ class _PinScreenState extends State<PinScreen> {
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(28, 18, 28, 8),
             decoration: const BoxDecoration(
-                color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
             child: SafeArea(
               top: false,
-              child: Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                for (final row in const [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']])
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [for (final d in row) _Key(d, onTap: () => _key(d))]),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  _bioReady
-                      ? _Key('', icon: Icons.fingerprint_rounded, onTap: _bio)
-                      : const SizedBox(width: 74, height: 56),
-                  _Key('0', onTap: () => _key('0')),
-                  _Key('', icon: Icons.backspace_outlined,
-                      onTap: () => setState(() { if (_pin.isNotEmpty) _pin = _pin.substring(0, _pin.length - 1); })),
-                ]),
-              ]),
+              child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (final row in const [
+                      ['1', '2', '3'],
+                      ['4', '5', '6'],
+                      ['7', '8', '9']
+                    ])
+                      Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            for (final d in row) _Key(d, onTap: () => _key(d))
+                          ]),
+                    Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _bioReady
+                              ? _Key('',
+                                  icon: Icons.fingerprint_rounded, onTap: _bio)
+                              : const SizedBox(width: 74, height: 56),
+                          _Key('0', onTap: () => _key('0')),
+                          _Key('',
+                              icon: Icons.backspace_outlined,
+                              onTap: () => setState(() {
+                                    if (_pin.isNotEmpty)
+                                      _pin = _pin.substring(0, _pin.length - 1);
+                                  })),
+                        ]),
+                  ]),
             ),
           ),
         ),
@@ -198,13 +292,19 @@ class _Key extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => InkResponse(
-        onTap: onTap, radius: 40,
+        onTap: onTap,
+        radius: 40,
         child: SizedBox(
-          width: 74, height: 56,
+          width: 74,
+          height: 56,
           child: Center(
             child: icon != null
                 ? Icon(icon, color: C.green, size: 28)
-                : Text(label, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: C.ink)),
+                : Text(label,
+                    style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                        color: C.ink)),
           ),
         ),
       );
@@ -241,26 +341,37 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (_step == 2) return PinScreen.create(onDone: _pinDone);
     if (_step == 1) {
       return Scaffold(
-        appBar: AppBar(leading: BackButton(onPressed: () => setState(() => _step = 0))),
+        appBar: AppBar(
+            leading: BackButton(onPressed: () => setState(() => _step = 0))),
         body: Form(
           key: _form,
           child: ListView(padding: const EdgeInsets.all(24), children: [
-            const Text('Tell us about your farm', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: C.ink)),
+            const Text('Tell us about your farm',
+                style: TextStyle(
+                    fontSize: 24, fontWeight: FontWeight.w800, color: C.ink)),
             const SizedBox(height: 6),
-            const Text('This appears on your dashboard and reports.', style: subStyle),
+            const Text('This appears on your dashboard and reports.',
+                style: subStyle),
             const SizedBox(height: 26),
             TextFormField(
-                controller: _farm, textCapitalization: TextCapitalization.words,
+                controller: _farm,
+                textCapitalization: TextCapitalization.words,
                 decoration: dec('Farm name', icon: Icons.home_work_outlined),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Enter a farm name' : null),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Enter a farm name' : null),
             const SizedBox(height: 14),
             TextFormField(
-                controller: _owner, textCapitalization: TextCapitalization.words,
-                decoration: dec('Your name', icon: Icons.person_outline_rounded),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Enter your name' : null),
+                controller: _owner,
+                textCapitalization: TextCapitalization.words,
+                decoration:
+                    dec('Your name', icon: Icons.person_outline_rounded),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Enter your name' : null),
             const SizedBox(height: 28),
             FilledButton(
-                onPressed: () { if (_form.currentState!.validate()) setState(() => _step = 2); },
+                onPressed: () {
+                  if (_form.currentState!.validate()) setState(() => _step = 2);
+                },
                 child: const Text('Continue')),
           ]),
         ),
@@ -272,35 +383,56 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(28),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Spacer(),
-              Container(
-                width: 72, height: 72,
-                decoration: BoxDecoration(color: Colors.white.withValues(alpha: .16), borderRadius: BorderRadius.circular(22)),
-                child: const Icon(Icons.agriculture_rounded, color: Colors.white, size: 40),
+              Image.asset(
+                'assets/images/dairy_logo.png',
+                width: 290,
+                height: 100,
+                fit: BoxFit.contain,
+                alignment: Alignment.centerLeft,
               ),
-              const SizedBox(height: 24),
-              const Text('DairyTrack', style: TextStyle(color: Colors.white, fontSize: 36, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              const Text('Your whole dairy farm, in your pocket.', style: TextStyle(color: Colors.white70, fontSize: 16)),
+              const SizedBox(height: 18),
+              const Text('Your whole dairy farm, in your pocket.',
+                  style: TextStyle(color: Colors.white70, fontSize: 16)),
               const SizedBox(height: 34),
               for (final f in const [
-                [Icons.water_drop_rounded, 'Record milk from every cow, every session'],
-                [Icons.storefront_rounded, 'Customer prices, sales and who owes you'],
-                [Icons.insights_rounded, 'Expenses, profit and monthly reports'],
-                [Icons.lock_rounded, 'Works offline. Your data stays on this phone'],
+                [
+                  Icons.water_drop_rounded,
+                  'Record milk from every cow, every session'
+                ],
+                [
+                  Icons.storefront_rounded,
+                  'Customer prices, sales and who owes you'
+                ],
+                [
+                  Icons.insights_rounded,
+                  'Expenses, profit and monthly reports'
+                ],
+                [
+                  Icons.lock_rounded,
+                  'Works offline. Your data stays on this phone'
+                ],
               ])
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),
                   child: Row(children: [
-                    Icon(f[0] as IconData, color: const Color(0xFFB8F0CB), size: 22),
+                    Icon(f[0] as IconData,
+                        color: const Color(0xFFB8F0CB), size: 22),
                     const SizedBox(width: 14),
-                    Expanded(child: Text(f[1] as String, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600))),
+                    Expanded(
+                        child: Text(f[1] as String,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600))),
                   ]),
                 ),
               const Spacer(),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: C.deep),
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white, foregroundColor: C.deep),
                 onPressed: () => setState(() => _step = 1),
                 child: const Text('Get started'),
               ),

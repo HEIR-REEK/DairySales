@@ -1,20 +1,36 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
-/// Local source of truth. Core farm operations must never require internet.
+/// Local source of truth. Core farm operations never require internet.
 class LocalDatabase {
   LocalDatabase._();
   static final LocalDatabase instance = LocalDatabase._();
+  static const fileName = 'dairytrack.db';
   Database? _database;
+
   Future<Database> get database async {
     if (_database != null) return _database!;
     final root = await getDatabasesPath();
-    _database = await openDatabase(p.join(root, 'dairytrack.db'), version: 1,
-      onConfigure: (db) async { await db.execute('PRAGMA foreign_keys = ON'); await db.execute('PRAGMA journal_mode = WAL'); },
-      onCreate: _createSchema);
+    _database = await openDatabase(
+      p.join(root, fileName),
+      version: 2,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        // PRAGMAs that return a row must go through rawQuery on Android.
+        await db.rawQuery('PRAGMA journal_mode = WAL');
+      },
+      onCreate: createSchema,
+      onUpgrade: (db, from, to) async {
+        if (from < 2) await _createBreeding(db);
+      },
+    );
     return _database!;
   }
-  Future<void> _createSchema(Database db, int version) async {
+
+  /// Test hook: inject an in-memory database.
+  void useForTesting(Database db) => _database = db;
+
+  static Future<void> createSchema(Database db, int version) async {
     await db.execute("""CREATE TABLE cows (
       id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
       breed TEXT, date_of_birth TEXT, acquired_on TEXT, photo_path TEXT,
@@ -54,6 +70,19 @@ class LocalDatabase {
     await db.execute('CREATE INDEX idx_milk_records_date ON milk_records(recorded_on)');
     await db.execute('CREATE INDEX idx_sales_date ON milk_sales(sold_on)');
     await db.execute('CREATE INDEX idx_health_cow_date ON health_records(cow_id, event_date)');
+    await db.execute('CREATE INDEX idx_prices_customer ON customer_prices(customer_id, effective_from)');
+    await _createBreeding(db);
   }
-  Future<void> close() async { await _database?.close(); _database = null; }
+
+  static Future<void> _createBreeding(Database db) async {
+    await db.execute("""CREATE TABLE IF NOT EXISTS breeding_records (
+      id TEXT PRIMARY KEY, cow_id TEXT NOT NULL, event_type TEXT NOT NULL, event_date TEXT NOT NULL,
+      expected_calving TEXT, notes TEXT, created_at TEXT NOT NULL,
+      FOREIGN KEY(cow_id) REFERENCES cows(id))""");
+  }
+
+  Future<void> close() async {
+    await _database?.close();
+    _database = null;
+  }
 }

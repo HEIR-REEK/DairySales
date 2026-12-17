@@ -14,3 +14,10 @@ SQLite is the local source of truth. Core operations work without an internet co
 
 ## Privacy and backup
 Keep the database in the app-private sandbox. Never store a PIN/password in plaintext. Use Android Keystore-backed secure storage for secrets. Add encrypted export/restore before relying on one phone as the only copy of farm records.
+
+## Schema v2
+- Added `breeding_records` (insemination, pregnancy check, calving, expected calving date).
+- Stock is computed, not stored: `produced − withheld − Σ inventory_movements`. A customer sale
+  writes a `sale` movement in the same transaction.
+- Customer price changes close the previous `customer_prices` row the day before the new
+  `effective_from`. New prices cannot start before the latest existing one.

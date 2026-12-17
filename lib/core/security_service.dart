@@ -29,7 +29,7 @@ class SecurityService {
   Future<void> setBiometrics(bool on) => _s.write(key: 'bio', value: on ? '1' : '0');
 
   String _hash(String salt, String pin) {
-    var bytes = utf8.encode('$salt:$pin');
+    List<int> bytes = utf8.encode('$salt:$pin');
     for (var k = 0; k < 5000; k++) {
       bytes = sha256.convert(bytes).bytes;
     }
